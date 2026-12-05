@@ -1,0 +1,2 @@
+[functions.bill-alerts]
+verify_jwt = false

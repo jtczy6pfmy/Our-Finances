@@ -1,0 +1,11 @@
+{
+  "id": "./?alerts=1",
+  "name": "Our Finances Alerts",
+  "short_name": "Finances Alerts",
+  "start_url": "./?alerts=1",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fbf4e9",
+  "theme_color": "#07533d",
+  "icons": [{"src":"./apple-touch-icon.png","sizes":"180x180","type":"image/png"}]
+}
