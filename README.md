@@ -40,3 +40,11 @@ most one generic notification per enrolled device per time slot for unpaid bills
 due that day or the following day. It uses the due date's billing month, including short months and reminders
 that cross into a new month. Signed-out devices are unsubscribed where possible;
 removed household memberships are excluded even if a subscription remains.
+
+
+To switch a household to payday reminders, apply `database/payday-bill-alerts.sql`
+and set its payday plan privately in Supabase. Unconfigured households retain the
+day-before and due-date schedule. Configured households get the same four time
+slots on the union of their paydays and only for unpaid bills due from that
+payday up to, but not including, their next payday. Coincident paydays do not
+double the alerts. Dates are literal; weekends and bank holidays do not shift them.

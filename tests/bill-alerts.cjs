@@ -43,6 +43,8 @@ test('due-date rules, paid suppression and permissions in Postgres', async () =>
       create table auth.users(id uuid primary key);
       create table vault.decrypted_secrets(name text, decrypted_secret text);
       insert into vault.decrypted_secrets values ('unrelated_secret','secret'),('finance_alert_dispatch','test');
+      create table public.finance_households (id uuid primary key);
+      insert into public.finance_households values ('00000000-0000-0000-0001-000000000001');
       create table public.finance_household_members(household_id uuid,user_id uuid);
       create table public.finance_items (id int primary key, household_id uuid,type text,payment numeric,due int,payment_history jsonb);
       grant select on public.finance_household_members,public.finance_items to service_role;
@@ -51,6 +53,7 @@ test('due-date rules, paid suppression and permissions in Postgres', async () =>
     `);
     await pg.exec(file('database/bill-alerts.sql'));
     await pg.exec(file('database/bill-alert-slots.sql'));
+    await pg.exec(file('database/payday-bill-alerts.sql'));
     await pg.exec(`
       insert into public.finance_alert_devices(endpoint,user_id,household_id,p256dh,auth)
       select endpoint,id,'00000000-0000-0000-0001-000000000001'::uuid,repeat('A',87),repeat('A',22)
@@ -76,7 +79,23 @@ test('due-date rules, paid suppression and permissions in Postgres', async () =>
     await pg.exec(`reset role; update finance_items set payment_history='[{"month":"2027-03"}]'; set role service_role`);
     assert.deepEqual(await q('2027-02-28',12),[]);
     assert.deepEqual((await pg.query('select name from public.finance_alert_settings()')).rows,[{name:'finance_alert_dispatch'}]);
+    await pg.exec(`
+      reset role;
+      insert into finance_alert_payday_plans values ('00000000-0000-0000-0001-000000000001','2028-01-07',true);
+      update finance_items set due=30,payment_history='[]';
+      set role service_role;
+    `);
+    assert.deepEqual(await q('2028-01-21'),['ipad','iphone']);
+    assert.deepEqual(await q('2028-01-21',18),['ipad','iphone']);
+    assert.deepEqual(await q('2028-01-29'),[]); // old lead day no longer applies
+    assert.deepEqual(await q('2028-01-30'),[]); // not a payday
+    await pg.exec("reset role; update finance_items set due=31; set role service_role;");
+    assert.deepEqual(await q('2028-01-21'),[]); // next payday itself is excluded
+    assert.deepEqual(await q('2028-01-31'),['ipad','iphone']); // last day
+    await pg.exec(`reset role; update finance_items set payment_history='[{"month":"2028-01"}]'; set role service_role;`);
+    assert.deepEqual(await q('2028-01-31',15),[]); // Paid skips a later reminder
     await pg.exec('reset role; set role authenticated;');
+    await assert.rejects(pg.query('select * from public.finance_alert_payday_plans'),/permission denied/);
     await assert.rejects(pg.query('select * from public.finance_alert_devices'),/permission denied/);
     await assert.rejects(pg.query("select * from public.finance_alert_targets('2027-02-28')"),/permission denied/);
     await assert.rejects(pg.query('select * from public.finance_alert_settings()'),/permission denied/);
