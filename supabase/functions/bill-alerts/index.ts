@@ -92,12 +92,12 @@ Deno.serve(async req => {
       check(result.error);
       return ok();
     }
-    const send = async (row: {endpoint:string; p256dh:string; auth:string}, test: boolean) => {
+    const send = async (row: {endpoint:string; p256dh:string; auth:string}, test: boolean, slot?: string) => {
       if (!safeEndpoint(row.endpoint)) return 'expired';
       try {
         await webpush.sendNotification({endpoint:row.endpoint,keys:{p256dh:row.p256dh,auth:row.auth}},
-          JSON.stringify({test}),{vapidDetails:{subject:'https://jtczy6pfmy.github.io/Our-Finances/',publicKey:pub,privateKey:priv},
-          TTL:test?120:14400, timeout:5000});
+          JSON.stringify({test,slot}),{vapidDetails:{subject:'https://jtczy6pfmy.github.io/Our-Finances/',publicKey:pub,privateKey:priv},
+          TTL:test?120:10800, timeout:5000});
         return 'sent';
       } catch (e) {
         const status = (e as {statusCode?:number})?.statusCode;
@@ -121,22 +121,23 @@ Deno.serve(async req => {
     }
     if (input.action !== 'dispatch') return fail(400);
     const now = eastern(new Date());
-    if (now.hour !== '09') return ok({outsideWindow:true});
-    const {data:targets,error} = await admin.rpc('finance_alert_targets',{p_day:now.day});
+    const hour=Number(now.hour);
+    if (![9,12,15,18].includes(hour)) return ok({outsideWindow:true});
+    const {data:targets,error} = await admin.rpc('finance_alert_targets',{p_day:now.day,p_slot:hour});
     check(error);
     for (const row of targets ?? []) {
-      const claim = await admin.from('finance_alert_deliveries').insert({endpoint:row.endpoint,local_day:now.day});
+      const claim = await admin.from('finance_alert_deliveries').insert({endpoint:row.endpoint,local_day:now.day,local_hour:hour});
       if (claim.error?.code === '23505' || claim.error?.code === '23503') continue;
       check(claim.error);
-      const latest = await admin.rpc('finance_alert_targets',{p_day:now.day,p_endpoint:row.endpoint,p_recheck:true});
+      const latest = await admin.rpc('finance_alert_targets',{p_day:now.day,p_slot:hour,p_endpoint:row.endpoint,p_recheck:true});
       if (latest.error || !latest.data?.length) {
-        await admin.from('finance_alert_deliveries').delete().eq('endpoint',row.endpoint).eq('local_day',now.day);
+        await admin.from('finance_alert_deliveries').delete().eq('endpoint',row.endpoint).eq('local_day',now.day).eq('local_hour',hour);
         check(latest.error);
         continue;
       }
-      const state = await send(latest.data[0],false);
+      const state = await send(latest.data[0],false,now.day+'-'+now.hour);
       if (state === 'expired') await admin.from('finance_alert_devices').delete().eq('endpoint',row.endpoint);
-      if (state === 'failed') await admin.from('finance_alert_deliveries').delete().eq('endpoint',row.endpoint).eq('local_day',now.day);
+      if (state === 'failed') await admin.from('finance_alert_deliveries').delete().eq('endpoint',row.endpoint).eq('local_day',now.day).eq('local_hour',hour);
     }
     await admin.from('finance_alert_deliveries').delete().lt('local_day',new Date(Date.now()-45*86400000).toISOString().slice(0,10));
     return ok();

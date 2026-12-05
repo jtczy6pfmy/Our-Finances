@@ -50,6 +50,7 @@ test('due-date rules, paid suppression and permissions in Postgres', async () =>
       insert into public.finance_household_members values ('00000000-0000-0000-0001-000000000001','00000000-0000-0000-0000-000000000001');
     `);
     await pg.exec(file('database/bill-alerts.sql'));
+    await pg.exec(file('database/bill-alert-slots.sql'));
     await pg.exec(`
       insert into public.finance_alert_devices(endpoint,user_id,household_id,p256dh,auth)
       select endpoint,id,'00000000-0000-0000-0001-000000000001'::uuid,repeat('A',87),repeat('A',22)
@@ -60,19 +61,20 @@ test('due-date rules, paid suppression and permissions in Postgres', async () =>
       insert into public.finance_items values (1,'00000000-0000-0000-0001-000000000001','bill',10,31,'[]');
       set role service_role;
     `);
-    const q = async (date) => (await pg.query('select endpoint from public.finance_alert_targets($1::date)',[date])).rows.map(x=>x.endpoint);
-    assert.deepEqual(await q('2027-02-25'),[]);
-    assert.deepEqual(await q('2027-02-26'),['ipad','iphone']);
-    assert.deepEqual(await q('2027-02-28'),['ipad','iphone']);
-    assert.deepEqual(await q('2028-02-27'),['ipad','iphone']);
-    assert.deepEqual(await q('2028-02-29'),['ipad','iphone']);
-    await pg.exec("insert into public.finance_alert_deliveries values ('ipad','2027-02-28');");
-    assert.deepEqual(await q('2027-02-28'),['iphone']);
-    assert.deepEqual((await pg.query("select endpoint from public.finance_alert_targets('2027-02-28','ipad',true)")).rows,[{endpoint:'ipad'}]);
-    await pg.exec(`reset role; update finance_items set due=1,payment_history='[{"month":"2027-02"}]'; set role service_role`);
+    const q = async (date,hour=9) => (await pg.query('select endpoint from public.finance_alert_targets($1::date,$2::smallint)',[date,hour])).rows.map(x=>x.endpoint);
+    assert.deepEqual(await q('2027-02-26'),[]);
     assert.deepEqual(await q('2027-02-27'),['ipad','iphone']);
+    assert.deepEqual(await q('2027-02-28'),['ipad','iphone']);
+    assert.deepEqual(await q('2028-02-28'),['ipad','iphone']);
+    assert.deepEqual(await q('2028-02-29'),['ipad','iphone']);
+    await pg.exec("insert into public.finance_alert_deliveries (endpoint,local_day,local_hour) values ('ipad','2027-02-28',9);");
+    assert.deepEqual(await q('2027-02-28'),['iphone']);
+    assert.deepEqual(await q('2027-02-28',12),['ipad','iphone']);
+    assert.deepEqual((await pg.query("select endpoint from public.finance_alert_targets('2027-02-28',9::smallint,'ipad',true)")).rows,[{endpoint:'ipad'}]);
+    await pg.exec(`reset role; update finance_items set due=1,payment_history='[{"month":"2027-02"}]'; set role service_role`);
+    assert.deepEqual(await q('2027-02-28'),['iphone']);
     await pg.exec(`reset role; update finance_items set payment_history='[{"month":"2027-03"}]'; set role service_role`);
-    assert.deepEqual(await q('2027-02-27'),[]);
+    assert.deepEqual(await q('2027-02-28',12),[]);
     assert.deepEqual((await pg.query('select name from public.finance_alert_settings()')).rows,[{name:'finance_alert_dispatch'}]);
     await pg.exec('reset role; set role authenticated;');
     await assert.rejects(pg.query('select * from public.finance_alert_devices'),/permission denied/);

@@ -49,7 +49,7 @@
     const register = async sub => {
       await invoke({action:'register', subscription:sub.toJSON()});
       enrolled = true;
-      status.textContent = 'Reminders are on. Unpaid bills are checked at 9 a.m. Eastern, two days before and on the due date.';
+      status.textContent = 'Reminders are on. Unpaid bills are checked at 9 a.m., noon, 3 p.m., and 6 p.m. Eastern on the day before and the due date.';
       action.textContent = 'Send a test alert';
     };
     action.onclick = async () => {
