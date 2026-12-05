@@ -80,9 +80,9 @@
       } catch (e) { status.textContent = e.message; }
       finally { action.disabled = false; }
     };
-    let preparing = false;
+    let preparing = false, nextRetry = 0;
     const prepare = async () => {
-      if (!cloudHousehold || preparing || preparedHousehold === cloudHousehold) return;
+      if (!cloudHousehold || preparing || preparedHousehold === cloudHousehold || Date.now() < nextRetry) return;
       preparing = true;
       try {
         const household = cloudHousehold;
@@ -93,7 +93,10 @@
         preparedHousehold = household;
         if (previousSubscription && Notification.permission === 'granted') await register(previousSubscription);
         else status.textContent = 'Allow Apple notifications once on this device. There is no separate reminder setting.';
-      } catch (e) { status.textContent = e.message; }
+      } catch (e) {
+        nextRetry = Date.now() + 30000;
+        status.textContent = e.message;
+      }
       finally { preparing = false; }
     };
     try {
